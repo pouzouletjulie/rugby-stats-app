@@ -363,7 +363,8 @@ function StatsPage() {
       const { data, error } = await supabase
         .from("match_events")
         .select("*")
-        .in("match_id", matchIds);
+        .in("match_id", matchIds)
+        .limit(10000);
       if (error) throw error;
       return (data ?? []) as unknown as MatchEvent[];
     },
