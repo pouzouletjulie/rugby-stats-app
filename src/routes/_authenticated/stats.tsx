@@ -122,12 +122,12 @@ function computeMatchMetrics(match: MatchRow, events: MatchEvent[]): MatchMetric
 
   // Éviter le décalage timezone (new Date("YYYY-MM-DD") = minuit UTC)
   const [, mm, dd] = match.match_date.split("-");
-  const label = `${dd}/${mm} ${match.opponent.slice(0, 10)}`;
+  const label = `${dd}/${mm} ${match.opponent.slice(0, 10).toUpperCase()}`;
 
   return {
     matchId: match.id,
     date: match.match_date,
-    opponent: match.opponent,
+    opponent: match.opponent.toUpperCase(),
     label,
     toucheReussite: m.touches > 0 ? Math.round((m.touchesGagnees / m.touches) * 100) : null,
     touchesTotal: m.touches,
