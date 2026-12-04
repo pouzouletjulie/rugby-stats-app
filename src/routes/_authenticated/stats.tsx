@@ -332,7 +332,8 @@ function StatsPage() {
   const [team, setTeam] = useState<string>(defaultTeam);
   const [competition, setCompetition] = useState<string>("all");
 
-  // Chargement des matchs pour l'équipe choisie (hors brouillons)
+  // Chargement des matchs pour l'équipe choisie (uniquement matchs passés)
+  const today = new Date().toISOString().slice(0, 10);
   const matchesQ = useQuery({
     queryKey: ["stats-matches", team],
     queryFn: async () => {
@@ -340,7 +341,7 @@ function StatsPage() {
         .from("matches")
         .select("id, match_date, opponent, competition_type, team, status")
         .eq("team", team)
-        .in("status", ["en_cours", "finalise"])
+        .lte("match_date", today)
         .order("match_date", { ascending: true });
       if (error) throw error;
       return (data ?? []) as MatchRow[];
