@@ -26,7 +26,6 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 import {
-  COMPETITION_TYPES,
   TEAMS,
   computeStats,
   teamLabel,
@@ -39,10 +38,6 @@ export const Route = createFileRoute("/_authenticated/stats")({
 });
 
 // ── Constantes ────────────────────────────────────────────────
-const PRESSION_KINDS = new Set([
-  "chandelle", "box_kick", "par_dessus", "rasant", "renvoi_22", "renvoi_enbut",
-]);
-
 const BAR_COLOR = "#2563eb";
 const AVG_COLOR = "#dc2626";
 const BAR_COLOR_ACCENT = "#ea580c";
@@ -72,8 +67,9 @@ type MatchMetrics = {
   penalites: number;
   plaquages: number;
   turnovers: number;
-  japPression: number;
-  japPressionGainPct: number | null;
+  entrees22: number;
+  entrees22Efficaces: number;
+  entrees22Pct: number | null;
 };
 
 type MatchPlayerRow = {
@@ -111,17 +107,6 @@ function computeMatchMetrics(match: MatchRow, events: MatchEvent[]): MatchMetric
         (e.event_type === "en_avant" && e.team_side === "adversaire")),
   ).length;
 
-  // JAP pression
-  let japPression = 0;
-  let japGain = 0;
-  for (const e of events) {
-    if (e.deleted_at || e.event_type !== "jeu_au_pied" || e.team_side === "adversaire") continue;
-    const kind = String(e.payload?.["kind"] ?? "");
-    if (!PRESSION_KINDS.has(kind)) continue;
-    japPression += 1;
-    if (e.payload?.["gain_terrain"] === true) japGain += 1;
-  }
-
   // Éviter le décalage timezone (new Date("YYYY-MM-DD") = minuit UTC)
   const [, mm, dd] = match.match_date.split("-");
   const label = `${dd}/${mm} ${match.opponent.slice(0, 10).toUpperCase()}`;
@@ -141,8 +126,9 @@ function computeMatchMetrics(match: MatchRow, events: MatchEvent[]): MatchMetric
     penalites: m.penalitesConcedees,
     plaquages,
     turnovers,
-    japPression,
-    japPressionGainPct: japPression > 0 ? Math.round((japGain / japPression) * 100) : null,
+    entrees22: m.entrees22,
+    entrees22Efficaces: m.entrees22Efficaces,
+    entrees22Pct: m.entrees22 > 0 ? Math.round((m.entrees22Efficaces / m.entrees22) * 100) : null,
   };
 }
 
@@ -255,7 +241,19 @@ function MetricBar({
 }
 
 // Carte spéciale : volume + % sur le même graphe (barres + ligne)
-function JapComboCard({ data }: { data: Array<{ label: string; volume: number; pct: number | null; opponent: string; date: string }> }) {
+function ComboCard({
+  title,
+  volumeLabel = "Volume",
+  pctLabel = "Efficaces",
+  barColor = BAR_COLOR_ACCENT,
+  data,
+}: {
+  title: string;
+  volumeLabel?: string;
+  pctLabel?: string;
+  barColor?: string;
+  data: Array<{ label: string; volume: number; pct: number | null; opponent: string; date: string }>;
+}) {
   const validPct = data.filter((d) => d.pct !== null);
   const meanPct = validPct.length > 0
     ? validPct.reduce((s, d) => s + (d.pct ?? 0), 0) / validPct.length
@@ -269,18 +267,18 @@ function JapComboCard({ data }: { data: Array<{ label: string; volume: number; p
       <CardHeader className="pb-1">
         <div className="flex flex-wrap items-center justify-between gap-1">
           <CardTitle className="text-sm font-semibold uppercase tracking-wide">
-            JAP pression
+            {title}
           </CardTitle>
           <span className="text-xs text-muted-foreground">
             Moy.{" "}
             <span className="font-bold tabular-nums text-foreground">
               {meanVol.toFixed(1)}
             </span>{" "}
-            kicks ·{" "}
+            ·{" "}
             <span className="font-bold tabular-nums text-foreground">
               {meanPct !== null ? `${meanPct.toFixed(0)} %` : "—"}
             </span>{" "}
-            terrain
+            {pctLabel.toLowerCase()}
           </span>
         </div>
       </CardHeader>
@@ -318,8 +316,8 @@ function JapComboCard({ data }: { data: Array<{ label: string; volume: number; p
                     <p className="text-muted-foreground">
                       {d.date.split("-").reverse().join("/")}
                     </p>
-                    <p className="mt-1">Volume : <span className="font-bold">{d.volume}</span></p>
-                    <p>Terrain : <span className="font-bold">{d.pct !== null ? `${d.pct} %` : "—"}</span></p>
+                    <p className="mt-1">{volumeLabel} : <span className="font-bold">{d.volume}</span></p>
+                    <p>{pctLabel} : <span className="font-bold">{d.pct !== null ? `${d.pct} %` : "—"}</span></p>
                   </div>
                 );
               }}
@@ -327,7 +325,7 @@ function JapComboCard({ data }: { data: Array<{ label: string; volume: number; p
             {meanPct !== null && (
               <ReferenceLine yAxisId="right" y={meanPct} stroke={AVG_COLOR} strokeDasharray="4 3" strokeWidth={1.5} />
             )}
-            <Bar yAxisId="left" dataKey="volume" fill={BAR_COLOR_ACCENT} radius={[3, 3, 0, 0]} />
+            <Bar yAxisId="left" dataKey="volume" fill={barColor} radius={[3, 3, 0, 0]} />
             <Line
               yAxisId="right"
               dataKey="pct"
@@ -339,7 +337,7 @@ function JapComboCard({ data }: { data: Array<{ label: string; volume: number; p
           </ComposedChart>
         </ResponsiveContainer>
         <p className="text-center text-[10px] text-muted-foreground">
-          Barres = volume · Ligne verte = % gain terrain (axe droit)
+          Barres = {volumeLabel.toLowerCase()} · Ligne verte = % {pctLabel.toLowerCase()} (axe droit)
         </p>
       </CardContent>
     </Card>
@@ -521,12 +519,44 @@ function StatsPage() {
             .sort()
         : [];
 
+    // Classement points détaillé par joueur
+    type ScoringRow = { key: string; name: string; essais: number; essaisPenalite: number; transformations: number; penalitesBut: number; drops: number; points: number };
+    const scoringMap = new Map<string, ScoringRow>();
+    for (const [matchId, events] of byMatch) {
+      if (!metricsIds.has(matchId)) continue;
+      const roster = rosterMap.get(matchId);
+      for (const ev of events) {
+        if (ev.deleted_at) continue;
+        if (ev.event_type !== "points") continue;
+        if (ev.team_side === "adversaire") continue;
+        if (!ev.player_number) continue;
+        const info = roster?.get(ev.player_number);
+        if (!info) continue;
+        const kind = String(ev.payload?.["kind"] ?? "");
+        const isKick = kind === "transformation" || kind === "penalite_but" || kind === "drop";
+        const reussi = ev.payload?.["reussi"] !== false;
+        if (isKick && !reussi) continue;
+        const ptVal = kind === "essai" ? 5 : kind === "transformation" ? 2 : kind === "penalite_but" ? 3 : kind === "drop" ? 3 : kind === "essai_penalite" ? 7 : 0;
+        if (ptVal === 0) continue;
+        const prev = scoringMap.get(info.key) ?? { key: info.key, name: info.name, essais: 0, essaisPenalite: 0, transformations: 0, penalitesBut: 0, drops: 0, points: 0 };
+        if (kind === "essai") prev.essais += 1;
+        else if (kind === "essai_penalite") prev.essaisPenalite += 1;
+        else if (kind === "transformation") prev.transformations += 1;
+        else if (kind === "penalite_but") prev.penalitesBut += 1;
+        else if (kind === "drop") prev.drops += 1;
+        prev.points += ptVal;
+        scoringMap.set(info.key, prev);
+      }
+    }
+    const scoringTable = [...scoringMap.values()].sort((a, b) => b.points - a.points).filter((p) => p.points > 0);
+
     return {
       topEssais,
       topPoints,
       uniqueCount: uniqueKeys.size,
       allMatchPlayers,
       rosterMatchCount: relevantWithRoster.length,
+      scoringTable,
     };
   }, [eventsQ.data, matchPlayersQ.data, displayedMetrics]);
 
@@ -552,10 +582,10 @@ function StatsPage() {
       date: m.date,
     }));
 
-  const japData = displayedMetrics.map((m) => ({
+  const entrees22Data = displayedMetrics.map((m) => ({
     label: m.label,
-    volume: m.japPression,
-    pct: m.japPressionGainPct,
+    volume: m.entrees22,
+    pct: m.entrees22Pct,
     opponent: m.opponent,
     date: m.date,
   }));
@@ -867,7 +897,13 @@ function StatsPage() {
                 data={pts("turnovers")}
                 color="#d97706"
               />
-              <JapComboCard data={japData} />
+              <ComboCard
+                title="Entrées dans les 22"
+                volumeLabel="Entrées"
+                pctLabel="Efficaces"
+                barColor="#0891b2"
+                data={entrees22Data}
+              />
             </div>
           </section>
 
@@ -900,7 +936,7 @@ function StatsPage() {
                       <th className="py-1.5 pr-3 text-right font-medium whitespace-nowrap">Mêlée %</th>
                       <th className="py-1.5 pr-3 text-right font-medium">Plaq.</th>
                       <th className="py-1.5 pr-3 text-right font-medium">Turn.</th>
-                      <th className="py-1.5 pr-3 text-right font-medium whitespace-nowrap">JAP</th>
+                      <th className="py-1.5 pr-3 text-right font-medium whitespace-nowrap">22m</th>
                       <th className="py-1.5 text-right font-medium">Cartons</th>
                     </tr>
                   </thead>
@@ -922,8 +958,8 @@ function StatsPage() {
                         <td className="py-1.5 pr-3 text-right">{m.plaquages || "—"}</td>
                         <td className="py-1.5 pr-3 text-right">{m.turnovers || "—"}</td>
                         <td className="py-1.5 pr-3 text-right">
-                          {m.japPression > 0
-                            ? `${m.japPression}${m.japPressionGainPct !== null ? ` (${m.japPressionGainPct}%)` : ""}`
+                          {m.entrees22 > 0
+                            ? `${m.entrees22Efficaces}/${m.entrees22}${m.entrees22Pct !== null ? ` (${m.entrees22Pct}%)` : ""}`
                             : "—"}
                         </td>
                         <td className="py-1.5 text-right">{m.cartonsTotal || "—"}</td>
@@ -934,6 +970,47 @@ function StatsPage() {
               </CardContent>
             </Card>
           </section>
+
+          {/* ── Classement points ── */}
+          {teamStats && teamStats.scoringTable.length > 0 && (
+            <section className="print:break-inside-avoid">
+              <h2 className="mb-3 font-display text-lg font-bold uppercase tracking-wide text-muted-foreground">
+                Classement points — Meudon
+              </h2>
+              <Card>
+                <CardContent className="overflow-x-auto pt-4">
+                  <table className="w-full text-sm">
+                    <thead>
+                      <tr className="border-b text-left text-xs uppercase text-muted-foreground">
+                        <th className="py-1.5 pr-2 font-medium w-6">#</th>
+                        <th className="py-1.5 pr-4 font-medium">Joueur</th>
+                        <th className="py-1.5 pr-4 text-right font-medium">Total</th>
+                        <th className="py-1.5 pr-4 text-right font-medium whitespace-nowrap">Essais<span className="normal-case font-normal ml-0.5">(5)</span></th>
+                        <th className="py-1.5 pr-4 text-right font-medium whitespace-nowrap">Transfo<span className="normal-case font-normal ml-0.5">(2)</span></th>
+                        <th className="py-1.5 pr-4 text-right font-medium whitespace-nowrap">Pén.<span className="normal-case font-normal ml-0.5">(3)</span></th>
+                        <th className="py-1.5 pr-4 text-right font-medium whitespace-nowrap">Drop<span className="normal-case font-normal ml-0.5">(3)</span></th>
+                        <th className="py-1.5 text-right font-medium whitespace-nowrap">Ess. pén.<span className="normal-case font-normal ml-0.5">(7)</span></th>
+                      </tr>
+                    </thead>
+                    <tbody className="tabular-nums">
+                      {teamStats.scoringTable.map((p, i) => (
+                        <tr key={p.key} className="border-b last:border-0 hover:bg-muted/30">
+                          <td className="py-1.5 pr-2 text-xs text-muted-foreground">{i + 1}</td>
+                          <td className="py-1.5 pr-4 font-medium">{p.name}</td>
+                          <td className="py-1.5 pr-4 text-right font-bold text-sky-600">{p.points}</td>
+                          <td className="py-1.5 pr-4 text-right">{p.essais || "—"}</td>
+                          <td className="py-1.5 pr-4 text-right">{p.transformations || "—"}</td>
+                          <td className="py-1.5 pr-4 text-right">{p.penalitesBut || "—"}</td>
+                          <td className="py-1.5 pr-4 text-right">{p.drops || "—"}</td>
+                          <td className="py-1.5 text-right">{p.essaisPenalite || "—"}</td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </CardContent>
+              </Card>
+            </section>
+          )}
         </div>
       )}
     </AppShell>
