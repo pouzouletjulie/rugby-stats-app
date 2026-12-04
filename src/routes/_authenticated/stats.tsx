@@ -67,6 +67,7 @@ type MatchMetrics = {
   essais: number;
   points: number;
   cartonsTotal: number;
+  penalites: number;
   plaquages: number;
   turnovers: number;
   japPression: number;
@@ -135,6 +136,7 @@ function computeMatchMetrics(match: MatchRow, events: MatchEvent[]): MatchMetric
     essais: m.essais + m.essaisPenalite,
     points: m.points,
     cartonsTotal: m.cartons.blanc + m.cartons.jaune + m.cartons.bleu + m.cartons.rouge,
+    penalites: m.penalitesConcedees,
     plaquages,
     turnovers,
     japPression,
@@ -349,16 +351,22 @@ function StatsPage() {
   const defaultTeam = isCoach && coachCategories.length > 0 ? coachCategories[0] : "senior1";
   const [team, setTeam] = useState<string>(defaultTeam);
   const [competition, setCompetition] = useState<string>("all");
+  const [excludedMatchIds, setExcludedMatchIds] = useState<Set<string>>(new Set());
 
   // Chargement des matchs pour l'équipe choisie (tous statuts)
   const matchesQ = useQuery({
     queryKey: ["stats-matches", team],
     queryFn: async () => {
-      const { data, error } = await supabase
+      let q = supabase
         .from("matches")
         .select("id, match_date, opponent, competition_type, team, status")
-        .eq("team", team)
         .order("match_date", { ascending: true });
+      if (team === "senior") {
+        q = q.in("team", ["senior1", "senior_reserve"]);
+      } else {
+        q = q.eq("team", team);
+      }
+      const { data, error } = await q;
       if (error) throw error;
       return (data ?? []) as MatchRow[];
     },
@@ -436,11 +444,17 @@ function StatsPage() {
       .map((m) => computeMatchMetrics(m, byMatch.get(m.id) ?? []));
   }, [matches, eventsQ.data]);
 
+  // Métriques filtrées selon les matchs sélectionnés
+  const displayedMetrics = useMemo(
+    () => metrics.filter((m) => !excludedMatchIds.has(m.matchId)),
+    [metrics, excludedMatchIds],
+  );
+
   // Stats joueurs agrégées (top scorers, effectif, assidus)
   const teamStats = useMemo(() => {
-    if (!eventsQ.data || !matchPlayersQ.data || metrics.length === 0) return null;
+    if (!eventsQ.data || !matchPlayersQ.data || displayedMetrics.length === 0) return null;
 
-    const metricsIds = new Set(metrics.map((m) => m.matchId));
+    const metricsIds = new Set(displayedMetrics.map((m) => m.matchId));
 
     // Roster map : match_id → number → {key, name}
     const rosterMap = new Map<string, Map<number, { key: string; name: string }>>();
@@ -512,7 +526,7 @@ function StatsPage() {
       allMatchPlayers,
       rosterMatchCount: relevantWithRoster.length,
     };
-  }, [eventsQ.data, matchPlayersQ.data, metrics]);
+  }, [eventsQ.data, matchPlayersQ.data, displayedMetrics]);
 
   // Listes de compétitions disponibles
   const availableCompetitions = useMemo(() => {
@@ -529,14 +543,14 @@ function StatsPage() {
 
   // Helpers pour construire les données chart
   const pts = <K extends keyof MatchMetrics>(key: K): ChartPoint[] =>
-    metrics.map((m) => ({
+    displayedMetrics.map((m) => ({
       label: m.label,
       value: m[key] as number | null,
       opponent: m.opponent,
       date: m.date,
     }));
 
-  const japData = metrics.map((m) => ({
+  const japData = displayedMetrics.map((m) => ({
     label: m.label,
     volume: m.japPression,
     pct: m.japPressionGainPct,
@@ -557,12 +571,16 @@ function StatsPage() {
             onValueChange={(v) => {
               setTeam(v);
               setCompetition("all");
+              setExcludedMatchIds(new Set());
             }}
           >
             <SelectTrigger className="w-44">
               <SelectValue />
             </SelectTrigger>
             <SelectContent>
+              {!isCoach && (
+                <SelectItem value="senior">Seniors (1 + Réserve)</SelectItem>
+              )}
               {TEAMS.filter((t) => !isCoach || coachCategories.includes(t.value)).map((t) => (
                 <SelectItem key={t.value} value={t.value}>
                   {t.label}
@@ -570,7 +588,13 @@ function StatsPage() {
               ))}
             </SelectContent>
           </Select>
-          <Select value={competition} onValueChange={setCompetition}>
+          <Select
+            value={competition}
+            onValueChange={(v) => {
+              setCompetition(v);
+              setExcludedMatchIds(new Set());
+            }}
+          >
             <SelectTrigger className="w-44">
               <SelectValue />
             </SelectTrigger>
@@ -599,75 +623,116 @@ function StatsPage() {
       {!isLoading && metrics.length > 0 && (
         <div className="space-y-6">
 
+          {/* ── Sélection des matchs ── */}
+          <div className="flex flex-wrap items-center gap-1.5">
+            <span className="mr-1 text-xs font-medium text-muted-foreground">Matchs :</span>
+            <button
+              onClick={() => setExcludedMatchIds(new Set())}
+              className={`rounded-full border px-2.5 py-0.5 text-xs font-medium transition-colors ${
+                excludedMatchIds.size === 0
+                  ? "border-primary bg-primary text-primary-foreground"
+                  : "border-transparent bg-muted text-muted-foreground hover:bg-muted/70"
+              }`}
+            >
+              Tous
+            </button>
+            {metrics.map((m) => {
+              const excluded = excludedMatchIds.has(m.matchId);
+              return (
+                <button
+                  key={m.matchId}
+                  onClick={() =>
+                    setExcludedMatchIds((prev) => {
+                      const next = new Set(prev);
+                      if (next.has(m.matchId)) next.delete(m.matchId);
+                      else next.add(m.matchId);
+                      return next;
+                    })
+                  }
+                  className={`rounded-full border px-2.5 py-0.5 text-xs font-medium transition-colors ${
+                    excluded
+                      ? "border-transparent bg-muted/40 text-muted-foreground/40 line-through"
+                      : "border-transparent bg-muted text-foreground hover:bg-muted/70"
+                  }`}
+                >
+                  {m.label}
+                </button>
+              );
+            })}
+          </div>
+
           {/* ── Résumé joueurs ── */}
           {teamStats && (
-            <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
-              {/* Top essais */}
-              <Card>
-                <CardHeader className="pb-1">
-                  <CardTitle className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">
-                    Top marqueurs d'essais
-                  </CardTitle>
-                </CardHeader>
-                <CardContent className="pt-0 space-y-2">
-                  {teamStats.topEssais.length === 0 ? (
-                    <p className="text-xs text-muted-foreground">—</p>
-                  ) : (
-                    teamStats.topEssais.map((p, i) => (
-                      <div key={i} className="flex items-center gap-2">
-                        <span className="text-base leading-none">{["🥇", "🥈", "🥉"][i]}</span>
-                        <span className="flex-1 truncate text-sm font-medium">{p.name}</span>
-                        <span className="tabular-nums text-sm font-bold">{p.essais}</span>
-                      </div>
-                    ))
-                  )}
-                </CardContent>
-              </Card>
+            <div className="space-y-3">
+              {/* Ligne 1 : top essais / top points / effectif */}
+              <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
+                {/* Top essais */}
+                <Card>
+                  <CardHeader className="pb-1">
+                    <CardTitle className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">
+                      Top marqueurs d'essais
+                    </CardTitle>
+                  </CardHeader>
+                  <CardContent className="pt-0 space-y-2">
+                    {teamStats.topEssais.length === 0 ? (
+                      <p className="text-xs text-muted-foreground">—</p>
+                    ) : (
+                      teamStats.topEssais.map((p, i) => (
+                        <div key={i} className="flex items-center gap-2">
+                          <span className="text-base leading-none">{["🥇", "🥈", "🥉"][i]}</span>
+                          <span className="flex-1 truncate text-sm font-medium">{p.name}</span>
+                          <span className="tabular-nums text-sm font-bold">{p.essais}</span>
+                        </div>
+                      ))
+                    )}
+                  </CardContent>
+                </Card>
 
-              {/* Top points */}
-              <Card>
-                <CardHeader className="pb-1">
-                  <CardTitle className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">
-                    Top marqueurs de points
-                  </CardTitle>
-                </CardHeader>
-                <CardContent className="pt-0 space-y-2">
-                  {teamStats.topPoints.length === 0 ? (
-                    <p className="text-xs text-muted-foreground">—</p>
-                  ) : (
-                    teamStats.topPoints.map((p, i) => (
-                      <div key={i} className="flex items-center gap-2">
-                        <span className="text-base leading-none">{["🥇", "🥈", "🥉"][i]}</span>
-                        <span className="flex-1 truncate text-sm font-medium">{p.name}</span>
-                        <span className="tabular-nums text-sm font-bold">{p.points} pts</span>
-                      </div>
-                    ))
-                  )}
-                </CardContent>
-              </Card>
+                {/* Top points */}
+                <Card>
+                  <CardHeader className="pb-1">
+                    <CardTitle className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">
+                      Top marqueurs de points
+                    </CardTitle>
+                  </CardHeader>
+                  <CardContent className="pt-0 space-y-2">
+                    {teamStats.topPoints.length === 0 ? (
+                      <p className="text-xs text-muted-foreground">—</p>
+                    ) : (
+                      teamStats.topPoints.map((p, i) => (
+                        <div key={i} className="flex items-center gap-2">
+                          <span className="text-base leading-none">{["🥇", "🥈", "🥉"][i]}</span>
+                          <span className="flex-1 truncate text-sm font-medium">{p.name}</span>
+                          <span className="tabular-nums text-sm font-bold">{p.points} pts</span>
+                        </div>
+                      ))
+                    )}
+                  </CardContent>
+                </Card>
 
-              {/* Effectif mobilisé */}
-              <Card>
-                <CardHeader className="pb-1">
-                  <CardTitle className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">
-                    Effectif mobilisé
-                  </CardTitle>
-                </CardHeader>
-                <CardContent className="pt-0 flex flex-col items-center justify-center py-2">
-                  <span className="text-4xl font-bold tabular-nums">{teamStats.uniqueCount}</span>
-                  <span className="text-xs text-muted-foreground mt-1">
-                    joueur{teamStats.uniqueCount > 1 ? "s" : ""} différent{teamStats.uniqueCount > 1 ? "s" : ""}
-                  </span>
-                </CardContent>
-              </Card>
+                {/* Effectif mobilisé */}
+                <Card>
+                  <CardHeader className="pb-1">
+                    <CardTitle className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">
+                      Effectif mobilisé
+                    </CardTitle>
+                  </CardHeader>
+                  <CardContent className="pt-0 flex flex-col items-center justify-center py-2">
+                    <span className="text-4xl font-bold tabular-nums">{teamStats.uniqueCount}</span>
+                    <span className="text-xs text-muted-foreground mt-1">
+                      joueur{teamStats.uniqueCount > 1 ? "s" : ""} différent{teamStats.uniqueCount > 1 ? "s" : ""}
+                    </span>
+                  </CardContent>
+                </Card>
+              </div>
 
-              {/* Présents à tous les matchs */}
+              {/* Ligne 2 : présents à tous les matchs (pleine largeur) */}
               <Card>
                 <CardHeader className="pb-1">
                   <CardTitle className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">
                     Présents à tous les matchs
                     {teamStats.rosterMatchCount > 0 && (
-                      <span className="ml-1 font-normal">({teamStats.rosterMatchCount})</span>
+                      <span className="ml-1 font-normal">({teamStats.rosterMatchCount} matchs avec feuille)</span>
                     )}
                   </CardTitle>
                 </CardHeader>
@@ -677,11 +742,11 @@ function StatsPage() {
                       {teamStats.rosterMatchCount === 0 ? "Aucune feuille de match" : "—"}
                     </p>
                   ) : (
-                    <div className="flex flex-wrap gap-1">
+                    <div className="flex flex-wrap gap-2">
                       {teamStats.allMatchPlayers.map((name) => (
                         <span
                           key={name}
-                          className="rounded bg-muted px-1.5 py-0.5 text-xs font-medium"
+                          className="rounded-full bg-muted px-3 py-1 text-sm font-medium"
                         >
                           {name}
                         </span>
@@ -701,21 +766,21 @@ function StatsPage() {
             <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
               <MetricBar
                 title="Réussite touche — Meudon"
-                data={metrics
+                data={displayedMetrics
                   .filter((m) => m.touchesTotal > 0)
                   .map((m) => ({ label: m.label, value: m.toucheReussite, opponent: m.opponent, date: m.date }))}
                 isPercent
                 color="#2563eb"
-                note={`${metrics.filter((m) => m.touchesTotal > 0).length} matchs`}
+                note={`${displayedMetrics.filter((m) => m.touchesTotal > 0).length} matchs`}
               />
               <MetricBar
                 title="Réussite mêlée — Meudon"
-                data={metrics
+                data={displayedMetrics
                   .filter((m) => m.meleesTotal > 0)
                   .map((m) => ({ label: m.label, value: m.meleeReussite, opponent: m.opponent, date: m.date }))}
                 isPercent
                 color="#7c3aed"
-                note={`${metrics.filter((m) => m.meleesTotal > 0).length} matchs`}
+                note={`${displayedMetrics.filter((m) => m.meleesTotal > 0).length} matchs`}
               />
             </div>
           </section>
@@ -754,6 +819,7 @@ function StatsPage() {
             </h2>
             <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3">
               <MetricBar title="Cartons" data={pts("cartonsTotal")} color="#dc2626" />
+              <MetricBar title="Pénalités concédées" data={pts("penalites")} color="#ea580c" />
             </div>
           </section>
 
@@ -780,7 +846,7 @@ function StatsPage() {
                     </tr>
                   </thead>
                   <tbody className="tabular-nums">
-                    {metrics.map((m) => (
+                    {displayedMetrics.map((m) => (
                       <tr key={m.matchId} className="border-b last:border-0 hover:bg-muted/30">
                         <td className="py-1.5 pr-3 text-xs text-muted-foreground">
                           {m.date.split("-").reverse().slice(0, 2).join("/")}
