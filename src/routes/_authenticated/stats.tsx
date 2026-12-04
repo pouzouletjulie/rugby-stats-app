@@ -332,8 +332,7 @@ function StatsPage() {
   const [team, setTeam] = useState<string>(defaultTeam);
   const [competition, setCompetition] = useState<string>("all");
 
-  // Chargement des matchs pour l'équipe choisie (uniquement matchs passés)
-  const today = new Date().toISOString().slice(0, 10);
+  // Chargement des matchs pour l'équipe choisie (tous statuts)
   const matchesQ = useQuery({
     queryKey: ["stats-matches", team],
     queryFn: async () => {
@@ -341,7 +340,6 @@ function StatsPage() {
         .from("matches")
         .select("id, match_date, opponent, competition_type, team, status")
         .eq("team", team)
-        .lte("match_date", today)
         .order("match_date", { ascending: true });
       if (error) throw error;
       return (data ?? []) as MatchRow[];
@@ -371,7 +369,7 @@ function StatsPage() {
     },
   });
 
-  // Calcul des métriques par match
+  // Calcul des métriques par match (uniquement matchs avec au moins 1 événement actif)
   const metrics = useMemo((): MatchMetrics[] => {
     if (!eventsQ.data || !matches.length) return [];
     const byMatch = new Map<string, MatchEvent[]>();
@@ -380,9 +378,12 @@ function StatsPage() {
       list.push(e);
       byMatch.set(e.match_id, list);
     }
-    return matches.map((m) =>
-      computeMatchMetrics(m, byMatch.get(m.id) ?? []),
-    );
+    return matches
+      .filter((m) => {
+        const evs = byMatch.get(m.id) ?? [];
+        return evs.some((e) => !e.deleted_at);
+      })
+      .map((m) => computeMatchMetrics(m, byMatch.get(m.id) ?? []));
   }, [matches, eventsQ.data]);
 
   // Listes de compétitions disponibles
