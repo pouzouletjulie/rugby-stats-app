@@ -13,8 +13,10 @@ import {
   ReferenceLine,
   Cell,
 } from "recharts";
+import { Download } from "lucide-react";
 import { supabase } from "@/integrations/supabase/client";
 import { AppShell } from "@/components/AppShell";
+import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import {
   Select,
@@ -558,9 +560,40 @@ function StatsPage() {
     date: m.date,
   }));
 
+  const printTeamLabel = team === "senior" ? "Seniors (1 + Réserve)" : teamLabel(team);
+
   return (
     <AppShell>
-      <div className="mb-5 flex flex-wrap items-center gap-3">
+      {/* ── En-tête impression uniquement ── */}
+      <div className="hidden print:block mb-6 border-b pb-4">
+        <div className="flex items-start justify-between">
+          <div>
+            <p className="text-xs font-semibold uppercase tracking-widest text-muted-foreground">
+              AS Meudon Rugby
+            </p>
+            <h1 className="font-display text-3xl font-bold uppercase tracking-wide">
+              Statistiques
+            </h1>
+            <div className="mt-1 flex flex-wrap items-center gap-2 text-sm">
+              <span className="font-semibold">{printTeamLabel}</span>
+              {competition !== "all" && <span>· {competition}</span>}
+              <span className="text-muted-foreground">
+                · {displayedMetrics.length} match{displayedMetrics.length > 1 ? "s" : ""}
+              </span>
+            </div>
+            {excludedMatchIds.size > 0 && (
+              <p className="mt-1 text-xs text-muted-foreground">
+                Matchs inclus : {displayedMetrics.map((m) => m.label).join(" · ")}
+              </p>
+            )}
+          </div>
+          <p className="text-xs text-muted-foreground">
+            {new Date().toLocaleDateString("fr-FR", { day: "2-digit", month: "long", year: "numeric" })}
+          </p>
+        </div>
+      </div>
+
+      <div className="mb-5 flex flex-wrap items-center gap-3 print:hidden">
         <h1 className="font-display text-2xl font-bold uppercase tracking-wide">
           Statistiques
         </h1>
@@ -607,6 +640,15 @@ function StatsPage() {
               ))}
             </SelectContent>
           </Select>
+          <Button
+            variant="outline"
+            size="sm"
+            onClick={() => window.print()}
+            className="gap-1.5"
+          >
+            <Download className="size-4" />
+            PDF
+          </Button>
         </div>
       </div>
 
@@ -624,7 +666,7 @@ function StatsPage() {
         <div className="space-y-6">
 
           {/* ── Sélection des matchs ── */}
-          <div className="flex flex-wrap items-center gap-1.5">
+          <div className="flex flex-wrap items-center gap-1.5 print:hidden">
             <span className="mr-1 text-xs font-medium text-muted-foreground">Matchs :</span>
             <button
               onClick={() => setExcludedMatchIds(new Set())}
@@ -776,7 +818,7 @@ function StatsPage() {
           )}
 
           {/* ── Conquête ── */}
-          <section>
+          <section className="print:break-inside-avoid">
             <h2 className="mb-3 font-display text-lg font-bold uppercase tracking-wide text-muted-foreground">
               Conquête
             </h2>
@@ -803,7 +845,7 @@ function StatsPage() {
           </section>
 
           {/* ── Score ── */}
-          <section>
+          <section className="print:break-inside-avoid">
             <h2 className="mb-3 font-display text-lg font-bold uppercase tracking-wide text-muted-foreground">
               Score — Meudon
             </h2>
@@ -814,7 +856,7 @@ function StatsPage() {
           </section>
 
           {/* ── Jeu ── */}
-          <section>
+          <section className="print:break-inside-avoid">
             <h2 className="mb-3 font-display text-lg font-bold uppercase tracking-wide text-muted-foreground">
               Jeu — Meudon
             </h2>
@@ -830,7 +872,7 @@ function StatsPage() {
           </section>
 
           {/* ── Discipline ── */}
-          <section>
+          <section className="print:break-inside-avoid">
             <h2 className="mb-3 font-display text-lg font-bold uppercase tracking-wide text-muted-foreground">
               Discipline — Meudon
             </h2>
@@ -841,7 +883,7 @@ function StatsPage() {
           </section>
 
           {/* ── Résumé tableau ── */}
-          <section>
+          <section className="print:break-inside-avoid">
             <h2 className="mb-3 font-display text-lg font-bold uppercase tracking-wide text-muted-foreground">
               Récapitulatif par match
             </h2>

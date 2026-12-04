@@ -198,4 +198,21 @@
     -webkit-print-color-adjust: exact;
     print-color-adjust: exact;
   }
+
+  /* ── Stats page print layout ── */
+  @page {
+    size: A4 landscape;
+    margin: 1.5cm;
+  }
+
+  /* Recharts: prevent zero-width containers */
+  .recharts-responsive-container {
+    width: 100% !important;
+    overflow: visible !important;
+  }
+
+  /* Avoid cutting cards mid-content */
+  .card, [class*="rounded-"] > * {
+    break-inside: avoid;
+  }
 }
