@@ -73,6 +73,24 @@ type MatchMetrics = {
   japPressionGainPct: number | null;
 };
 
+type MatchPlayerRow = {
+  id: string;
+  match_id: string;
+  number: number;
+  last_name: string | null;
+  first_name: string | null;
+  nickname: string | null;
+  player_id: string | null;
+};
+
+const playerKey = (mp: MatchPlayerRow) =>
+  mp.player_id ?? `anon:${(mp.last_name ?? "").toLowerCase()}:${(mp.first_name ?? "").toLowerCase()}:${mp.number}`;
+
+const shortName = (mp: MatchPlayerRow) =>
+  mp.nickname ||
+  [mp.first_name, mp.last_name].filter(Boolean).join(" ") ||
+  `#${mp.number}`;
+
 function computeMatchMetrics(match: MatchRow, events: MatchEvent[]): MatchMetrics {
   const stats = computeStats(events);
   const m = stats.sides.meudon;
@@ -378,6 +396,29 @@ function StatsPage() {
     },
   });
 
+  // Chargement de la feuille de match (joueurs)
+  const matchPlayersQ = useQuery({
+    queryKey: ["stats-match-players", matchIds],
+    enabled: matchIds.length > 0,
+    queryFn: async () => {
+      const all: MatchPlayerRow[] = [];
+      const PAGE = 1000;
+      let from = 0;
+      while (true) {
+        const { data, error } = await supabase
+          .from("match_players")
+          .select("id, match_id, number, last_name, first_name, nickname, player_id")
+          .in("match_id", matchIds)
+          .range(from, from + PAGE - 1);
+        if (error) throw error;
+        all.push(...((data ?? []) as MatchPlayerRow[]));
+        if (!data || data.length < PAGE) break;
+        from += PAGE;
+      }
+      return all;
+    },
+  });
+
   // Calcul des métriques par match (uniquement matchs avec au moins 1 événement actif)
   const metrics = useMemo((): MatchMetrics[] => {
     if (!eventsQ.data || !matches.length) return [];
@@ -395,6 +436,84 @@ function StatsPage() {
       .map((m) => computeMatchMetrics(m, byMatch.get(m.id) ?? []));
   }, [matches, eventsQ.data]);
 
+  // Stats joueurs agrégées (top scorers, effectif, assidus)
+  const teamStats = useMemo(() => {
+    if (!eventsQ.data || !matchPlayersQ.data || metrics.length === 0) return null;
+
+    const metricsIds = new Set(metrics.map((m) => m.matchId));
+
+    // Roster map : match_id → number → {key, name}
+    const rosterMap = new Map<string, Map<number, { key: string; name: string }>>();
+    const matchesWithRoster = new Set<string>();
+    for (const mp of matchPlayersQ.data) {
+      if (!metricsIds.has(mp.match_id)) continue;
+      if (!rosterMap.has(mp.match_id)) rosterMap.set(mp.match_id, new Map());
+      rosterMap.get(mp.match_id)!.set(mp.number, { key: playerKey(mp), name: shortName(mp) });
+      matchesWithRoster.add(mp.match_id);
+    }
+
+    // Events par match
+    const byMatch = new Map<string, MatchEvent[]>();
+    for (const e of eventsQ.data) {
+      const list = byMatch.get(e.match_id) ?? [];
+      list.push(e);
+      byMatch.set(e.match_id, list);
+    }
+
+    // Agrégation scores par joueur
+    const aggMap = new Map<string, { name: string; essais: number; points: number }>();
+    for (const [matchId, events] of byMatch) {
+      if (!metricsIds.has(matchId)) continue;
+      const roster = rosterMap.get(matchId);
+      const stats = computeStats(events);
+      for (const pStats of stats.players) {
+        if (pStats.essais === 0 && pStats.points === 0) continue;
+        const info = roster?.get(pStats.number);
+        if (!info) continue;
+        const prev = aggMap.get(info.key) ?? { name: info.name, essais: 0, points: 0 };
+        aggMap.set(info.key, {
+          name: info.name,
+          essais: prev.essais + pStats.essais,
+          points: prev.points + pStats.points,
+        });
+      }
+    }
+
+    const topEssais = [...aggMap.values()].sort((a, b) => b.essais - a.essais).filter((p) => p.essais > 0).slice(0, 3);
+    const topPoints = [...aggMap.values()].sort((a, b) => b.points - a.points).filter((p) => p.points > 0).slice(0, 3);
+
+    // Effectif unique
+    const uniqueKeys = new Set<string>();
+    for (const mp of matchPlayersQ.data) {
+      if (metricsIds.has(mp.match_id)) uniqueKeys.add(playerKey(mp));
+    }
+
+    // Présents à tous les matchs (avec feuille de match)
+    const relevantWithRoster = [...matchesWithRoster];
+    const playerToMatches = new Map<string, { name: string; matches: Set<string> }>();
+    for (const mp of matchPlayersQ.data) {
+      if (!metricsIds.has(mp.match_id)) continue;
+      const k = playerKey(mp);
+      if (!playerToMatches.has(k)) playerToMatches.set(k, { name: shortName(mp), matches: new Set() });
+      playerToMatches.get(k)!.matches.add(mp.match_id);
+    }
+    const allMatchPlayers =
+      relevantWithRoster.length > 0
+        ? [...playerToMatches.entries()]
+            .filter(([, v]) => relevantWithRoster.every((mid) => v.matches.has(mid)))
+            .map(([, v]) => v.name)
+            .sort()
+        : [];
+
+    return {
+      topEssais,
+      topPoints,
+      uniqueCount: uniqueKeys.size,
+      allMatchPlayers,
+      rosterMatchCount: relevantWithRoster.length,
+    };
+  }, [eventsQ.data, matchPlayersQ.data, metrics]);
+
   // Listes de compétitions disponibles
   const availableCompetitions = useMemo(() => {
     const seen = new Set<string>();
@@ -404,7 +523,9 @@ function StatsPage() {
     return [...seen].sort();
   }, [matchesQ.data]);
 
-  const isLoading = matchesQ.isLoading || (matchIds.length > 0 && eventsQ.isLoading);
+  const isLoading =
+    matchesQ.isLoading ||
+    (matchIds.length > 0 && (eventsQ.isLoading || matchPlayersQ.isLoading));
 
   // Helpers pour construire les données chart
   const pts = <K extends keyof MatchMetrics>(key: K): ChartPoint[] =>
@@ -477,6 +598,101 @@ function StatsPage() {
 
       {!isLoading && metrics.length > 0 && (
         <div className="space-y-6">
+
+          {/* ── Résumé joueurs ── */}
+          {teamStats && (
+            <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
+              {/* Top essais */}
+              <Card>
+                <CardHeader className="pb-1">
+                  <CardTitle className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">
+                    Top marqueurs d'essais
+                  </CardTitle>
+                </CardHeader>
+                <CardContent className="pt-0 space-y-2">
+                  {teamStats.topEssais.length === 0 ? (
+                    <p className="text-xs text-muted-foreground">—</p>
+                  ) : (
+                    teamStats.topEssais.map((p, i) => (
+                      <div key={i} className="flex items-center gap-2">
+                        <span className="text-base leading-none">{["🥇", "🥈", "🥉"][i]}</span>
+                        <span className="flex-1 truncate text-sm font-medium">{p.name}</span>
+                        <span className="tabular-nums text-sm font-bold">{p.essais}</span>
+                      </div>
+                    ))
+                  )}
+                </CardContent>
+              </Card>
+
+              {/* Top points */}
+              <Card>
+                <CardHeader className="pb-1">
+                  <CardTitle className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">
+                    Top marqueurs de points
+                  </CardTitle>
+                </CardHeader>
+                <CardContent className="pt-0 space-y-2">
+                  {teamStats.topPoints.length === 0 ? (
+                    <p className="text-xs text-muted-foreground">—</p>
+                  ) : (
+                    teamStats.topPoints.map((p, i) => (
+                      <div key={i} className="flex items-center gap-2">
+                        <span className="text-base leading-none">{["🥇", "🥈", "🥉"][i]}</span>
+                        <span className="flex-1 truncate text-sm font-medium">{p.name}</span>
+                        <span className="tabular-nums text-sm font-bold">{p.points} pts</span>
+                      </div>
+                    ))
+                  )}
+                </CardContent>
+              </Card>
+
+              {/* Effectif mobilisé */}
+              <Card>
+                <CardHeader className="pb-1">
+                  <CardTitle className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">
+                    Effectif mobilisé
+                  </CardTitle>
+                </CardHeader>
+                <CardContent className="pt-0 flex flex-col items-center justify-center py-2">
+                  <span className="text-4xl font-bold tabular-nums">{teamStats.uniqueCount}</span>
+                  <span className="text-xs text-muted-foreground mt-1">
+                    joueur{teamStats.uniqueCount > 1 ? "s" : ""} différent{teamStats.uniqueCount > 1 ? "s" : ""}
+                  </span>
+                </CardContent>
+              </Card>
+
+              {/* Présents à tous les matchs */}
+              <Card>
+                <CardHeader className="pb-1">
+                  <CardTitle className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">
+                    Présents à tous les matchs
+                    {teamStats.rosterMatchCount > 0 && (
+                      <span className="ml-1 font-normal">({teamStats.rosterMatchCount})</span>
+                    )}
+                  </CardTitle>
+                </CardHeader>
+                <CardContent className="pt-0">
+                  {teamStats.allMatchPlayers.length === 0 ? (
+                    <p className="text-xs text-muted-foreground">
+                      {teamStats.rosterMatchCount === 0 ? "Aucune feuille de match" : "—"}
+                    </p>
+                  ) : (
+                    <div className="flex flex-wrap gap-1">
+                      {teamStats.allMatchPlayers.map((name) => (
+                        <span
+                          key={name}
+                          className="rounded bg-muted px-1.5 py-0.5 text-xs font-medium"
+                        >
+                          {name}
+                        </span>
+                      ))}
+                    </div>
+                  )}
+                </CardContent>
+              </Card>
+            </div>
+          )}
+
           {/* ── Conquête ── */}
           <section>
             <h2 className="mb-3 font-display text-lg font-bold uppercase tracking-wide text-muted-foreground">
