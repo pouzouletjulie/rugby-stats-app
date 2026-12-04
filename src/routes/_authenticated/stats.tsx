@@ -360,13 +360,21 @@ function StatsPage() {
     queryKey: ["stats-events", matchIds],
     enabled: matchIds.length > 0,
     queryFn: async () => {
-      const { data, error } = await supabase
-        .from("match_events")
-        .select("*")
-        .in("match_id", matchIds)
-        .limit(10000);
-      if (error) throw error;
-      return (data ?? []) as unknown as MatchEvent[];
+      const all: MatchEvent[] = [];
+      const PAGE = 1000;
+      let from = 0;
+      while (true) {
+        const { data, error } = await supabase
+          .from("match_events")
+          .select("*")
+          .in("match_id", matchIds)
+          .range(from, from + PAGE - 1);
+        if (error) throw error;
+        all.push(...((data ?? []) as unknown as MatchEvent[]));
+        if (!data || data.length < PAGE) break;
+        from += PAGE;
+      }
+      return all;
     },
   });
 
