@@ -515,17 +515,25 @@ function LivePage() {
       let synced = 0;
       for (const ev of queue) {
         const { clientId, ...rest } = ev;
-        const { error } = await supabase
-          .from("match_events")
-          .upsert({ id: clientId, ...rest }, { onConflict: "id", ignoreDuplicates: true } as Parameters<ReturnType<typeof supabase.from>["upsert"]>[1]);
-        if (!error) { removeFromQueue(clientId); synced++; }
+        try {
+          const { error } = await supabase.from("match_events").insert({ id: clientId, ...rest });
+          // Succès OU doublon (23505 = déjà inséré lors d'une tentative précédente) → ok
+          if (!error || error.code === "23505") {
+            removeFromQueue(clientId);
+            synced++;
+          }
+        } catch {
+          // Réseau toujours instable sur cet event → laisser en queue
+        }
       }
       if (synced > 0) {
         const remaining = new Set(getQueue().filter((e) => e.match_id === id).map((e) => e.clientId));
         setPendingEvents((prev) => prev.filter((e) => remaining.has(e.id)));
         void qc.invalidateQueries({ queryKey: ["match-events", id] });
+        toast.success(`${synced} événement(s) synchronisé(s)`, { id: "offline-sync" });
+      } else {
+        toast.dismiss("offline-sync");
       }
-      toast.success(`${synced} événement(s) synchronisé(s)`, { id: "offline-sync" });
     };
     window.addEventListener("online", handleOnline);
     return () => window.removeEventListener("online", handleOnline);
@@ -568,7 +576,7 @@ function LivePage() {
       if (error) throw error;
       return (data ?? []) as unknown as MatchEvent[];
     },
-    refetchInterval: 10000,
+    refetchInterval: isOnline ? 10000 : false,
   });
 
   const match = matchQ.data;
@@ -596,7 +604,11 @@ function LivePage() {
       toast.error("Match non éditable");
       return;
     }
-    const uid = (await supabase.auth.getUser()).data.user?.id ?? null;
+
+    // getSession() lit le cache localStorage — pas d'appel réseau, fonctionne hors-ligne
+    const session = await supabase.auth.getSession();
+    const uid = session.data.session?.user?.id ?? null;
+
     const usePeriod = event_type.startsWith("debut_")
       ? (PERIODS.find((p) => p.startEvent === event_type)?.value ?? null)
       : period;
@@ -607,59 +619,48 @@ function LivePage() {
 
     const clientId = crypto.randomUUID();
     const created_at = new Date().toISOString();
+    const qev: QueuedEvent = { clientId, match_id: id, period: usePeriod, event_type, team_side, player_number, payload, created_by: uid, created_at };
 
-    // Mise à jour optimiste immédiate (aussi bien online qu'offline)
+    // Mise à jour optimiste immédiate (UI réactive même hors-ligne)
     const optimisticEvent: import("@/lib/rugby").MatchEvent = {
-      id: clientId,
-      match_id: id,
-      period: usePeriod,
-      event_type,
-      team_side,
-      player_number,
-      payload,
-      deleted_at: null,
-      created_at,
-      created_by: uid,
+      id: clientId, match_id: id, period: usePeriod, event_type, team_side, player_number, payload, deleted_at: null, created_at, created_by: uid,
     };
     setPendingEvents((prev) => [...prev, optimisticEvent]);
     setActiveSheet(null);
 
-    // Si hors-ligne, enqueue directement
+    // Hors-ligne : enqueue sans tenter le réseau
     if (!navigator.onLine) {
-      const qev: QueuedEvent = { clientId, match_id: id, period: usePeriod, event_type, team_side, player_number, payload, created_by: uid, created_at };
       enqueue(qev);
-      toast("Enregistré localement 📶", { description: "Sera synchronisé dès le retour du réseau" });
+      toast("Enregistré localement 📶", { description: "Sera synchronisé au retour du réseau" });
       return;
     }
 
-    const { error } = await supabase.from("match_events").insert({
-      id: clientId,
-      match_id: id,
-      period: usePeriod,
-      event_type,
-      team_side,
-      player_number,
-      payload,
-      created_by: uid,
-      created_at,
-    });
+    // En ligne : tentative d'insert
+    try {
+      const { error } = await supabase.from("match_events").insert({
+        id: clientId, match_id: id, period: usePeriod, event_type, team_side, player_number, payload, created_by: uid, created_at,
+      });
 
-    if (error) {
-      // Erreur réseau → enqueue
-      const isNetwork = !navigator.onLine || error.message?.includes("fetch") || error.message?.includes("Failed");
-      if (isNetwork) {
-        const qev: QueuedEvent = { clientId, match_id: id, period: usePeriod, event_type, team_side, player_number, payload, created_by: uid, created_at };
-        enqueue(qev);
-        toast("Connexion perdue — enregistré localement 📶", { description: "Sera synchronisé dès le retour du réseau" });
-      } else {
-        // Erreur fonctionnelle : annuler l'optimisme
-        setPendingEvents((prev) => prev.filter((e) => e.id !== clientId));
-        toast.error(error.message);
+      if (error) {
+        // Pas de code PGRST = erreur réseau/connexion (PostgREST met toujours un code sur ses erreurs)
+        const isNetworkErr = !error.code || !navigator.onLine || /fetch|failed|network|load/i.test(error.message ?? "");
+        if (isNetworkErr) {
+          enqueue(qev);
+          toast("Connexion perdue — enregistré localement 📶", { description: "Sera synchronisé au retour du réseau" });
+        } else {
+          // Erreur métier (contrainte, permissions…) : rollback optimiste
+          setPendingEvents((prev) => prev.filter((e) => e.id !== clientId));
+          toast.error(error.message);
+        }
+        return;
       }
+    } catch {
+      // fetch() a lancé une exception (timeout, SSL, CORS…)
+      enqueue(qev);
+      toast("Connexion perdue — enregistré localement 📶", { description: "Sera synchronisé au retour du réseau" });
       return;
     }
 
-    // Succès : retirer du pending, le serveur renverra l'event au prochain refresh
     setPendingEvents((prev) => prev.filter((e) => e.id !== clientId));
     refresh();
     toast.success("Enregistré");
