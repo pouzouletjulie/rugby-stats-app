@@ -1,9 +1,10 @@
 import { createFileRoute, Link } from "@tanstack/react-router";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { useState } from "react";
+import { useState, useEffect } from "react";
 import { toast } from "sonner";
-import { ArrowLeft, X } from "lucide-react";
+import { ArrowLeft, WifiOff, X } from "lucide-react";
 import { supabase } from "@/integrations/supabase/client";
+import { enqueue, getQueue, removeFromQueue, type QueuedEvent } from "@/lib/offlineQueue";
 import { cn } from "@/lib/utils";
 import {
   CARD_COLORS,
@@ -473,6 +474,63 @@ function LivePage() {
   const qc = useQueryClient();
   const [activeSheet, setActiveSheet] = useState<string | null>(null);
 
+  // ── Hors-ligne : état réseau ──────────────────────────────────
+  const [isOnline, setIsOnline] = useState(true);
+  useEffect(() => {
+    setIsOnline(navigator.onLine);
+    const on = () => setIsOnline(true);
+    const off = () => setIsOnline(false);
+    window.addEventListener("online", on);
+    window.addEventListener("offline", off);
+    return () => { window.removeEventListener("online", on); window.removeEventListener("offline", off); };
+  }, []);
+
+  // ── Hors-ligne : événements en attente de sync ───────────────
+  const [pendingEvents, setPendingEvents] = useState<import("@/lib/rugby").MatchEvent[]>([]);
+  useEffect(() => {
+    // Rehydrate depuis la file d'attente au montage (browser only)
+    const q = getQueue().filter((e) => e.match_id === id);
+    if (q.length > 0) {
+      setPendingEvents(q.map((e) => ({
+        id: e.clientId,
+        match_id: e.match_id,
+        period: e.period,
+        event_type: e.event_type,
+        team_side: e.team_side,
+        player_number: e.player_number,
+        payload: e.payload,
+        deleted_at: null,
+        created_at: e.created_at,
+        created_by: e.created_by,
+      })));
+    }
+  }, [id]);
+
+  // ── Hors-ligne : flush automatique au retour réseau ──────────
+  useEffect(() => {
+    const handleOnline = async () => {
+      const queue = getQueue().filter((e) => e.match_id === id);
+      if (queue.length === 0) return;
+      toast.loading(`Synchronisation de ${queue.length} événement(s)…`, { id: "offline-sync" });
+      let synced = 0;
+      for (const ev of queue) {
+        const { clientId, ...rest } = ev;
+        const { error } = await supabase
+          .from("match_events")
+          .upsert({ id: clientId, ...rest }, { onConflict: "id", ignoreDuplicates: true } as Parameters<ReturnType<typeof supabase.from>["upsert"]>[1]);
+        if (!error) { removeFromQueue(clientId); synced++; }
+      }
+      if (synced > 0) {
+        const remaining = new Set(getQueue().filter((e) => e.match_id === id).map((e) => e.clientId));
+        setPendingEvents((prev) => prev.filter((e) => remaining.has(e.id)));
+        void qc.invalidateQueries({ queryKey: ["match-events", id] });
+      }
+      toast.success(`${synced} événement(s) synchronisé(s)`, { id: "offline-sync" });
+    };
+    window.addEventListener("online", handleOnline);
+    return () => window.removeEventListener("online", handleOnline);
+  }, [id, qc]);
+
   const matchQ = useQuery({
     queryKey: ["match", id],
     queryFn: async () => {
@@ -515,7 +573,12 @@ function LivePage() {
 
   const match = matchQ.data;
   const players = playersQ.data ?? [];
-  const events = eventsQ.data ?? [];
+  // Fusion : événements serveur + événements en attente (hors-ligne, pas encore confirmés)
+  const serverEventIds = new Set((eventsQ.data ?? []).map((e) => e.id));
+  const events = [
+    ...(eventsQ.data ?? []),
+    ...pendingEvents.filter((e) => !serverEventIds.has(e.id)),
+  ];
   const period = activePeriod(events);
   const editable =
     canEditTeam(match?.team ?? "") && match?.status !== "finalise";
@@ -541,7 +604,36 @@ function LivePage() {
       toast.error("Activez d'abord une période");
       return;
     }
+
+    const clientId = crypto.randomUUID();
+    const created_at = new Date().toISOString();
+
+    // Mise à jour optimiste immédiate (aussi bien online qu'offline)
+    const optimisticEvent: import("@/lib/rugby").MatchEvent = {
+      id: clientId,
+      match_id: id,
+      period: usePeriod,
+      event_type,
+      team_side,
+      player_number,
+      payload,
+      deleted_at: null,
+      created_at,
+      created_by: uid,
+    };
+    setPendingEvents((prev) => [...prev, optimisticEvent]);
+    setActiveSheet(null);
+
+    // Si hors-ligne, enqueue directement
+    if (!navigator.onLine) {
+      const qev: QueuedEvent = { clientId, match_id: id, period: usePeriod, event_type, team_side, player_number, payload, created_by: uid, created_at };
+      enqueue(qev);
+      toast("Enregistré localement 📶", { description: "Sera synchronisé dès le retour du réseau" });
+      return;
+    }
+
     const { error } = await supabase.from("match_events").insert({
+      id: clientId,
       match_id: id,
       period: usePeriod,
       event_type,
@@ -549,13 +641,27 @@ function LivePage() {
       player_number,
       payload,
       created_by: uid,
+      created_at,
     });
+
     if (error) {
-      toast.error(error.message);
+      // Erreur réseau → enqueue
+      const isNetwork = !navigator.onLine || error.message?.includes("fetch") || error.message?.includes("Failed");
+      if (isNetwork) {
+        const qev: QueuedEvent = { clientId, match_id: id, period: usePeriod, event_type, team_side, player_number, payload, created_by: uid, created_at };
+        enqueue(qev);
+        toast("Connexion perdue — enregistré localement 📶", { description: "Sera synchronisé dès le retour du réseau" });
+      } else {
+        // Erreur fonctionnelle : annuler l'optimisme
+        setPendingEvents((prev) => prev.filter((e) => e.id !== clientId));
+        toast.error(error.message);
+      }
       return;
     }
+
+    // Succès : retirer du pending, le serveur renverra l'event au prochain refresh
+    setPendingEvents((prev) => prev.filter((e) => e.id !== clientId));
     refresh();
-    setActiveSheet(null);
     toast.success("Enregistré");
   };
 
@@ -678,6 +784,19 @@ function LivePage() {
           );
         })}
       </div>
+
+      {/* ── Bannière hors-ligne ── */}
+      {!isOnline && (
+        <div className="shrink-0 flex items-center justify-center gap-2 bg-amber-500 px-3 py-1.5 text-xs font-semibold text-white">
+          <WifiOff className="size-3.5" />
+          Hors ligne
+          {pendingEvents.length > 0 && (
+            <span className="rounded-full bg-white/25 px-1.5 py-0.5">
+              {pendingEvents.length} en attente
+            </span>
+          )}
+        </div>
+      )}
 
       {/* ── Tile grid ── */}
       <div className="grid min-h-0 flex-1 grid-cols-2 gap-2 p-2">
