@@ -433,11 +433,6 @@ const TILES = [
     bg: "bg-amber-100 dark:bg-amber-950/40 border-amber-300 dark:border-amber-700",
   },
   {
-    id: "en_avant",
-    label: "En-avant",
-    bg: "bg-orange-100 dark:bg-orange-950/40 border-orange-300 dark:border-orange-700",
-  },
-  {
     id: "touche",
     label: "Touche",
     bg: "bg-blue-100 dark:bg-blue-950/40 border-blue-300 dark:border-blue-700",
@@ -446,11 +441,6 @@ const TILES = [
     id: "melee",
     label: "Mêlée",
     bg: "bg-purple-100 dark:bg-purple-950/40 border-purple-300 dark:border-purple-700",
-  },
-  {
-    id: "turnover",
-    label: "Turnover",
-    bg: "bg-green-100 dark:bg-green-950/40 border-green-300 dark:border-green-700",
   },
   {
     id: "entree_22",
@@ -577,12 +567,6 @@ function LivePage() {
             onSubmit={(team) => insertEvent("penalite", team, null, {})}
           />
         );
-      case "en_avant":
-        return (
-          <EnAvantSheet
-            onSubmit={(team) => insertEvent("en_avant", team, null, {})}
-          />
-        );
       case "touche":
         return (
           <ToucheSheet
@@ -596,15 +580,6 @@ function LivePage() {
           <MeleeSheet
             onSubmit={(pos, gain) =>
               insertEvent("melee", pos, null, { possession: pos, gain })
-            }
-          />
-        );
-      case "turnover":
-        return (
-          <TurnoverSheet
-            players={players}
-            onSubmit={(team, player) =>
-              insertEvent("turnover", team, player, {})
             }
           />
         );
