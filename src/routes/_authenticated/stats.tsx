@@ -991,13 +991,13 @@ function StatsPage() {
 
           {/* ── Classement points ── */}
           {teamStats && teamStats.scoringTable.length > 0 && (
-            <section className="print:break-inside-avoid">
+            <section className="print:break-before-page print:break-inside-avoid">
               <h2 className="mb-3 font-display text-lg font-bold uppercase tracking-wide text-muted-foreground">
                 Classement points — Meudon
               </h2>
               <Card>
                 <CardContent className="overflow-x-auto pt-4">
-                  <table className="w-full text-sm">
+                  <table className="w-full text-sm print:text-xs">
                     <thead>
                       <tr className="border-b text-left text-xs uppercase text-muted-foreground">
                         <th className="py-1.5 pr-2 font-medium w-6">#</th>
@@ -1012,15 +1012,15 @@ function StatsPage() {
                     </thead>
                     <tbody className="tabular-nums">
                       {teamStats.scoringTable.map((p, i) => (
-                        <tr key={p.key} className="border-b last:border-0 hover:bg-muted/30">
-                          <td className="py-1.5 pr-2 text-xs text-muted-foreground">{i + 1}</td>
-                          <td className="py-1.5 pr-4 font-medium">{p.name}</td>
-                          <td className="py-1.5 pr-4 text-right font-bold text-sky-600">{p.points}</td>
-                          <td className="py-1.5 pr-4 text-right">{p.essais || "—"}</td>
-                          <td className="py-1.5 pr-4 text-right">{p.transformations || "—"}</td>
-                          <td className="py-1.5 pr-4 text-right">{p.penalitesBut || "—"}</td>
-                          <td className="py-1.5 pr-4 text-right">{p.drops || "—"}</td>
-                          <td className="py-1.5 text-right">{p.essaisPenalite || "—"}</td>
+                        <tr key={p.key} className="border-b last:border-0 hover:bg-muted/30 print:break-inside-avoid">
+                          <td className="py-1 pr-2 text-xs text-muted-foreground print:py-0.5">{i + 1}</td>
+                          <td className="py-1 pr-4 font-medium print:py-0.5">{p.name}</td>
+                          <td className="py-1 pr-4 text-right font-bold text-sky-600 print:py-0.5">{p.points}</td>
+                          <td className="py-1 pr-4 text-right print:py-0.5">{p.essais || "—"}</td>
+                          <td className="py-1 pr-4 text-right print:py-0.5">{p.transformations || "—"}</td>
+                          <td className="py-1 pr-4 text-right print:py-0.5">{p.penalitesBut || "—"}</td>
+                          <td className="py-1 pr-4 text-right print:py-0.5">{p.drops || "—"}</td>
+                          <td className="py-1 text-right print:py-0.5">{p.essaisPenalite || "—"}</td>
                         </tr>
                       ))}
                     </tbody>
