@@ -164,6 +164,7 @@ function MetricBar({
   const mean = avg(data);
   const validCount = data.filter((d) => d.value !== null).length;
   if (validCount === 0) return null;
+  if (data.every((d) => d.value === null || d.value === 0)) return null;
 
   const fmtValue = (v: number | null) =>
     v === null ? "—" : isPercent ? `${v} %` : `${v}${unit}`;
