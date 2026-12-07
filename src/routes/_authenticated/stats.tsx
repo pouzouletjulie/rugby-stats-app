@@ -736,8 +736,8 @@ function StatsPage() {
           {/* ── Résumé joueurs ── */}
           {teamStats && (
             <div className="space-y-3">
-              {/* Ligne 1 : top essais / top points / total points / effectif */}
-              <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
+              {/* Ligne 1 : top essais / top points / total essais / total points / effectif */}
+              <div className="grid grid-cols-2 gap-3 lg:grid-cols-5">
                 {/* Top essais */}
                 <Card>
                   <CardHeader className="pb-1">
@@ -782,6 +782,23 @@ function StatsPage() {
                   </CardContent>
                 </Card>
 
+                {/* Total essais */}
+                <Card>
+                  <CardHeader className="pb-1">
+                    <CardTitle className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">
+                      Essais marqués
+                    </CardTitle>
+                  </CardHeader>
+                  <CardContent className="pt-0 flex flex-col items-center justify-center py-2">
+                    <span className="text-4xl font-bold tabular-nums text-green-600">
+                      {displayedMetrics.reduce((s, m) => s + m.essais, 0)}
+                    </span>
+                    <span className="text-xs text-muted-foreground mt-1">
+                      moy. {displayedMetrics.length > 0 ? (displayedMetrics.reduce((s, m) => s + m.essais, 0) / displayedMetrics.length).toFixed(1) : "—"} / match
+                    </span>
+                  </CardContent>
+                </Card>
+
                 {/* Total points */}
                 <Card>
                   <CardHeader className="pb-1">
@@ -794,7 +811,7 @@ function StatsPage() {
                       {displayedMetrics.reduce((s, m) => s + m.points, 0)}
                     </span>
                     <span className="text-xs text-muted-foreground mt-1">
-                      sur {displayedMetrics.length} match{displayedMetrics.length > 1 ? "s" : ""}
+                      moy. {displayedMetrics.length > 0 ? (displayedMetrics.reduce((s, m) => s + m.points, 0) / displayedMetrics.length).toFixed(1) : "—"} / match
                     </span>
                   </CardContent>
                 </Card>
