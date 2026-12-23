@@ -176,6 +176,15 @@
   );
 }
 
+/* ── Impression : format A4 paysage ─────────────────────────
+   IMPORTANT : @page doit être au niveau racine, PAS dans @media print
+   sinon la règle est ignorée par la plupart des navigateurs.
+   ──────────────────────────────────────────────────────────── */
+@page {
+  size: A4 landscape;
+  margin: 1.5cm;
+}
+
 @media print {
   header { display: none !important; }
 
@@ -199,14 +208,20 @@
     print-color-adjust: exact;
   }
 
-  /* ── Stats page print layout ── */
-  @page {
-    size: A4 landscape;
-    margin: 1.5cm;
-  }
-
-  /* Recharts: prevent zero-width containers */
+  /* ── Recharts : forcer les dimensions à l'impression ──
+     ResponsiveContainer calcule sa largeur en JS (ResizeObserver)
+     ce qui ne se déclenche pas au moment de l'impression.
+     On force la largeur sur tous les niveaux de l'arbre SVG.
+  ── */
   .recharts-responsive-container {
+    width: 100% !important;
+    min-width: 100px !important;
+    overflow: visible !important;
+  }
+  .recharts-wrapper {
+    width: 100% !important;
+  }
+  .recharts-wrapper > svg {
     width: 100% !important;
     overflow: visible !important;
   }
