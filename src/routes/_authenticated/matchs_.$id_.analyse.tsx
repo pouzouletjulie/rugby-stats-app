@@ -486,7 +486,6 @@ function AnalysePage() {
     japTroisQuarts.degagement.total > 0 ||
     japTroisQuarts.pressionKick.total > 0 ||
     japTroisQuarts.renvoi.total > 0 ||
-    receptionStats.total > 0 ||
     stats.sides.meudon.penalitesButTentees > 0 ||
     stats.sides.meudon.transformationsTentees > 0;
   const _sMap = new Map(stats.players.map((p) => [p.number, p]));
@@ -743,8 +742,8 @@ function AnalysePage() {
             </CardContent>
           </Card>
 
-          {/* Cartons + En-avants + Pénalités + Entrées 22 */}
-          {(hasCartons || hasEnAvants || hasPenalitesConcedees || hasEntrees22) && (
+          {/* Cartons + En-avants + Pénalités + Entrées 22 + Réception coup d'envoi */}
+          {(hasCartons || hasEnAvants || hasPenalitesConcedees || hasEntrees22 || receptionStats.total > 0) && (
             <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4">
               {hasCartons && (
                 <Card>
@@ -821,6 +820,19 @@ function AnalysePage() {
                       Efficaces : {stats.sides.meudon.entrees22Efficaces}
                       {` (${Math.round((stats.sides.meudon.entrees22Efficaces / stats.sides.meudon.entrees22) * 100)} %)`}
                     </p>
+                  </CardContent>
+                </Card>
+              )}
+              {receptionStats.total > 0 && (
+                <Card>
+                  <CardHeader className="pb-1">
+                    <CardTitle className="text-xs uppercase text-muted-foreground">Réception coup d'envoi — AS Meudon</CardTitle>
+                  </CardHeader>
+                  <CardContent>
+                    <p className="text-2xl font-bold tabular-nums">
+                      {receptionStats.reussies}<span className="text-base text-muted-foreground">/{receptionStats.total}</span>
+                    </p>
+                    <p className="mt-1 text-sm text-muted-foreground">{pct(receptionStats.reussies, receptionStats.total)} de réussite</p>
                   </CardContent>
                 </Card>
               )}
@@ -1262,21 +1274,6 @@ function AnalysePage() {
                       ))}
                     </tbody>
                   </table>
-                </CardContent>
-              </Card>
-            </div>
-          )}
-
-          {/* ── RÉCEPTION DE COUP D'ENVOI ── */}
-          {receptionStats.total > 0 && (
-            <div className="space-y-3">
-              <h3 className="text-sm font-semibold uppercase tracking-wide text-muted-foreground">Réception de coup d'envoi — AS Meudon</h3>
-              <Card>
-                <CardContent className="pt-4">
-                  <p className="text-2xl font-bold tabular-nums">
-                    {receptionStats.reussies}<span className="text-base text-muted-foreground">/{receptionStats.total}</span>
-                  </p>
-                  <p className="mt-0.5 text-xs text-muted-foreground">{pct(receptionStats.reussies, receptionStats.total)} de réussite</p>
                 </CardContent>
               </Card>
             </div>
