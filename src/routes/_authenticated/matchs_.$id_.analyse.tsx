@@ -172,7 +172,7 @@ function AnalysePage() {
   });
 
   const match = matchQ.data;
-  if (match && notes === null) setNotes(((match as Record<string, unknown>)["notes"] as string) ?? "3 points positifs : \n3 points négatifs : \nAxe de travail le plus important : ");
+  if (match && notes === null) setNotes(((match as Record<string, unknown>)["notes"] as string) ?? "");
   const players = playersQ.data ?? [];
   const events = eventsQ.data ?? [];
   const stats = useMemo(() => computeStats(events), [events]);
