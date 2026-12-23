@@ -720,31 +720,19 @@ function AnalysePage() {
                   </tr>
                 </thead>
                 <tbody className="tabular-nums">
-                  <tr className="border-b">
-                    <td className="py-1.5">Essais <span className="text-xs text-muted-foreground">(×5)</span></td>
-                    <td className="py-1.5 text-right">{stats.sides.meudon.essais}</td>
-                    <td className="py-1.5 text-right">{stats.sides.adversaire.essais}</td>
-                  </tr>
-                  <tr className="border-b">
-                    <td className="py-1.5">Transformations <span className="text-xs text-muted-foreground">(×2)</span></td>
-                    <td className="py-1.5 text-right">{stats.sides.meudon.transformations}</td>
-                    <td className="py-1.5 text-right">{stats.sides.adversaire.transformations}</td>
-                  </tr>
-                  <tr className="border-b">
-                    <td className="py-1.5">Pénalités <span className="text-xs text-muted-foreground">(×3)</span></td>
-                    <td className="py-1.5 text-right">{stats.sides.meudon.penalitesBut}</td>
-                    <td className="py-1.5 text-right">{stats.sides.adversaire.penalitesBut}</td>
-                  </tr>
-                  <tr className="border-b">
-                    <td className="py-1.5">Drops <span className="text-xs text-muted-foreground">(×3)</span></td>
-                    <td className="py-1.5 text-right">{stats.sides.meudon.drops}</td>
-                    <td className="py-1.5 text-right">{stats.sides.adversaire.drops}</td>
-                  </tr>
-                  <tr className="border-b">
-                    <td className="py-1.5">Essais de pénalité <span className="text-xs text-muted-foreground">(×7)</span></td>
-                    <td className="py-1.5 text-right">{stats.sides.meudon.essaisPenalite}</td>
-                    <td className="py-1.5 text-right">{stats.sides.adversaire.essaisPenalite}</td>
-                  </tr>
+                  {[
+                    { label: "Essais", mult: "×5", m: stats.sides.meudon.essais, a: stats.sides.adversaire.essais },
+                    { label: "Transformations", mult: "×2", m: stats.sides.meudon.transformations, a: stats.sides.adversaire.transformations },
+                    { label: "Pénalités", mult: "×3", m: stats.sides.meudon.penalitesBut, a: stats.sides.adversaire.penalitesBut },
+                    { label: "Drops", mult: "×3", m: stats.sides.meudon.drops, a: stats.sides.adversaire.drops },
+                    { label: "Essais de pénalité", mult: "×7", m: stats.sides.meudon.essaisPenalite, a: stats.sides.adversaire.essaisPenalite },
+                  ].filter(({ m, a }) => m > 0 || a > 0).map(({ label, mult, m, a }) => (
+                    <tr key={label} className="border-b">
+                      <td className="py-1.5">{label} <span className="text-xs text-muted-foreground">({mult})</span></td>
+                      <td className="py-1.5 text-right">{m}</td>
+                      <td className="py-1.5 text-right">{a}</td>
+                    </tr>
+                  ))}
                   <tr className="font-bold">
                     <td className="py-2">Total</td>
                     <td className="py-2 text-right text-base">{stats.sides.meudon.points}</td>
