@@ -755,9 +755,9 @@ function AnalysePage() {
             </CardContent>
           </Card>
 
-          {/* Cartons + En-avants + Pénalités */}
-          {(hasCartons || hasEnAvants || hasPenalitesConcedees) && (
-            <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
+          {/* Cartons + En-avants + Pénalités + Entrées 22 */}
+          {(hasCartons || hasEnAvants || hasPenalitesConcedees || hasEntrees22) && (
+            <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4">
               {hasCartons && (
                 <Card>
                   <CardHeader className="pb-1">
@@ -819,6 +819,20 @@ function AnalysePage() {
                         <p className="font-semibold tabular-nums">{penaltoucheStats.trouvees}/{penaltoucheStats.tentees} <span className="text-xs font-normal text-muted-foreground">({pct(penaltoucheStats.trouvees, penaltoucheStats.tentees)})</span></p>
                       </div>
                     )}
+                  </CardContent>
+                </Card>
+              )}
+              {hasEntrees22 && (
+                <Card>
+                  <CardHeader className="pb-1">
+                    <CardTitle className="text-xs uppercase text-muted-foreground">Entrées dans les 22 — AS Meudon</CardTitle>
+                  </CardHeader>
+                  <CardContent>
+                    <p className="text-2xl font-bold tabular-nums">{stats.sides.meudon.entrees22}</p>
+                    <p className="mt-1 text-sm text-muted-foreground">
+                      Efficaces : {stats.sides.meudon.entrees22Efficaces}
+                      {` (${Math.round((stats.sides.meudon.entrees22Efficaces / stats.sides.meudon.entrees22) * 100)} %)`}
+                    </p>
                   </CardContent>
                 </Card>
               )}
@@ -943,23 +957,6 @@ function AnalysePage() {
             </div>
           )}
 
-          {/* Entrées 22 Meudon uniquement */}
-          {hasEntrees22 && (
-            <Card>
-              <CardHeader className="pb-1">
-                <CardTitle className="text-xs uppercase text-muted-foreground">
-                  Entrées dans les 22 — AS Meudon
-                </CardTitle>
-              </CardHeader>
-              <CardContent>
-                <p className="text-2xl font-bold tabular-nums">{stats.sides.meudon.entrees22}</p>
-                <p className="mt-1 text-sm text-muted-foreground">
-                  Efficaces : {stats.sides.meudon.entrees22Efficaces}
-                  {` (${Math.round((stats.sides.meudon.entrees22Efficaces / stats.sides.meudon.entrees22) * 100)} %)`}
-                </p>
-              </CardContent>
-            </Card>
-          )}
         </section>
 
         {hasConquete && (
