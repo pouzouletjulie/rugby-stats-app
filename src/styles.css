@@ -211,8 +211,35 @@
     overflow: visible !important;
   }
 
-  /* Avoid cutting cards mid-content */
-  .card, [class*="rounded-"] > * {
-    break-inside: avoid;
+  /* ── Sections et cartes : ne jamais couper au milieu ── */
+  section {
+    break-inside: avoid !important;
+    page-break-inside: avoid !important;
+  }
+
+  /* Grilles de graphiques dans les sections */
+  section > div {
+    break-inside: avoid !important;
+    page-break-inside: avoid !important;
+  }
+
+  /* Cards individuelles */
+  .card,
+  [data-slot="card"] {
+    break-inside: avoid !important;
+    page-break-inside: avoid !important;
+  }
+
+  /* Conteneurs Recharts */
+  .recharts-wrapper,
+  .recharts-responsive-container {
+    break-inside: avoid !important;
+    page-break-inside: avoid !important;
+  }
+
+  /* Tableau récapitulatif : lignes entières */
+  tr {
+    break-inside: avoid !important;
+    page-break-inside: avoid !important;
   }
 }
