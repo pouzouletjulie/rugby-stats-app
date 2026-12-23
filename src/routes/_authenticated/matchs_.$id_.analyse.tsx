@@ -565,6 +565,144 @@ function AnalysePage() {
 
       <div className="mt-6 space-y-10">
 
+        {/* ── Stats indiv ── */}
+        {hasIndivStats && (
+          <section className="space-y-4">
+          <h2 className="text-xl font-bold uppercase tracking-wide mb-4">Stats indiv</h2>
+          {(() => {
+            const toggleIndivSort = (key: IndivSortKey) => {
+              if (indivSortKey === key) setIndivSortDir((d) => (d === "asc" ? "desc" : "asc"));
+              else { setIndivSortKey(key); setIndivSortDir(key === "name" ? "asc" : "desc"); }
+            };
+
+            const rows = players
+              .map((pl) => {
+                const s = _sMap.get(pl.number);
+                return {
+                  number: pl.number,
+                  name: [pl.first_name, pl.last_name].filter(Boolean).join(" ") || `n°${pl.number}`,
+                  essais: s?.essais ?? 0,
+                  points: s?.points ?? 0,
+                  blanc: s?.cartonsBlanc ?? 0,
+                  jaune: s?.cartonsJaune ?? 0,
+                  bleu: s?.cartonsBleu ?? 0,
+                  rouge: s?.cartonsRouge ?? 0,
+                };
+              })
+              .filter((r) => r.essais > 0 || r.points > 0 || r.blanc > 0 || r.jaune > 0 || r.bleu > 0 || r.rouge > 0)
+              .sort((a, b) => {
+                const dir = indivSortDir === "asc" ? 1 : -1;
+                if (indivSortKey === "name") return dir * a.name.localeCompare(b.name);
+                return dir * (a[indivSortKey] - b[indivSortKey]);
+              });
+            if (rows.length === 0) return null;
+
+            const Th = ({ k, label }: { k: IndivSortKey; label: string }) => (
+              <th
+                className="cursor-pointer select-none py-2 pr-4 text-left text-xs uppercase text-muted-foreground hover:text-foreground whitespace-nowrap"
+                onClick={() => toggleIndivSort(k)}
+              >
+                {label}{indivSortKey === k ? (indivSortDir === "asc" ? " ↑" : " ↓") : ""}
+              </th>
+            );
+
+            return (
+              <Card>
+                <CardHeader><CardTitle className="uppercase">Bilan individuel</CardTitle></CardHeader>
+                <CardContent className="overflow-x-auto">
+                  {!players.length ? (
+                    <p className="py-6 text-center text-sm text-muted-foreground">Aucun joueur dans la feuille de match.</p>
+                  ) : (
+                    <table className="w-full text-sm">
+                      <thead>
+                        <tr className="border-b">
+                          <Th k="name" label="Joueur" />
+                          <Th k="essais" label="Essais" />
+                          <Th k="points" label="Pts" />
+                          <Th k="blanc" label="Blanc" />
+                          <Th k="jaune" label="Jaune" />
+                          <Th k="bleu" label="Bleu" />
+                          <Th k="rouge" label="Rouge" />
+                        </tr>
+                      </thead>
+                      <tbody className="tabular-nums">
+                        {rows.map((r) => (
+                          <tr key={r.number} className="border-b last:border-0">
+                            <td className="py-1.5 font-medium">
+                              <span className="mr-1.5 text-xs text-muted-foreground">n°{r.number}</span>{r.name}
+                            </td>
+                            <td className="pr-4">{r.essais || "—"}</td>
+                            <td className="pr-4">{r.points || "—"}</td>
+                            <td className="pr-4">{r.blanc || "—"}</td>
+                            <td className="pr-4">{r.jaune || "—"}</td>
+                            <td className="pr-4">{r.bleu || "—"}</td>
+                            <td className="pr-4">{r.rouge || "—"}</td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  )}
+                </CardContent>
+              </Card>
+            );
+          })()}
+          {plaqRows.length > 0 && (
+            <Card className="mt-4">
+              <CardHeader><CardTitle className="uppercase">Plaquages — {plaqRows.reduce((s, r) => s + r.plaquages, 0)}</CardTitle></CardHeader>
+              <CardContent className="overflow-x-auto">
+                <table className="w-full text-sm">
+                  <thead>
+                    <tr className="border-b">
+                      <th className="py-2 pr-4 text-left text-xs uppercase text-muted-foreground">Joueur</th>
+                      <th className="py-2 pr-4 text-left text-xs uppercase text-muted-foreground">Plaquages</th>
+                    </tr>
+                  </thead>
+                  <tbody className="tabular-nums">
+                    {plaqRows.map((r) => (
+                      <tr key={r.number} className="border-b last:border-0">
+                        <td className="py-1.5 font-medium">
+                          <span className="mr-1.5 text-xs text-muted-foreground">n°{r.number}</span>{r.name}
+                        </td>
+                        <td className="py-1.5 pr-4">{r.plaquages}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </CardContent>
+            </Card>
+          )}
+          </section>
+        )}
+
+        {/* ── Notes ── */}
+        <section className="space-y-4">
+          <h2 className="text-xl font-bold uppercase tracking-wide mb-4">Notes</h2>
+          <Card>
+            <CardContent className="pt-4">
+              <div className="print:hidden">
+                <Textarea
+                  value={notes ?? ""}
+                  onChange={handleNotesChange}
+                  placeholder="Notes sur le match…"
+                  maxLength={1000}
+                  rows={5}
+                  disabled={!canEditTeam(match?.team ?? "")}
+                  className="resize-none"
+                />
+                <p className="mt-1.5 text-right text-xs text-muted-foreground">
+                  {(notes ?? "").length} / 1000
+                </p>
+              </div>
+              {notes && (
+                <p className="hidden print:block whitespace-pre-wrap text-sm">{notes}</p>
+              )}
+              {!notes && (
+                <p className="hidden print:block text-sm text-muted-foreground italic">—</p>
+              )}
+            </CardContent>
+          </Card>
+        </section>
+
         <section className="analyse-section space-y-4">
           <h2 className="text-xl font-bold uppercase tracking-wide">Général</h2>
           {/* Points détaillés */}
@@ -822,144 +960,6 @@ function AnalysePage() {
               </CardContent>
             </Card>
           )}
-        </section>
-
-        {/* ── Stats indiv (même page que le score) ── */}
-        {hasIndivStats && (
-          <section className="space-y-4">
-          <h2 className="text-xl font-bold uppercase tracking-wide mb-4">Stats indiv</h2>
-          {(() => {
-            const toggleIndivSort = (key: IndivSortKey) => {
-              if (indivSortKey === key) setIndivSortDir((d) => (d === "asc" ? "desc" : "asc"));
-              else { setIndivSortKey(key); setIndivSortDir(key === "name" ? "asc" : "desc"); }
-            };
-
-            const rows = players
-              .map((pl) => {
-                const s = _sMap.get(pl.number);
-                return {
-                  number: pl.number,
-                  name: [pl.first_name, pl.last_name].filter(Boolean).join(" ") || `n°${pl.number}`,
-                  essais: s?.essais ?? 0,
-                  points: s?.points ?? 0,
-                  blanc: s?.cartonsBlanc ?? 0,
-                  jaune: s?.cartonsJaune ?? 0,
-                  bleu: s?.cartonsBleu ?? 0,
-                  rouge: s?.cartonsRouge ?? 0,
-                };
-              })
-              .filter((r) => r.essais > 0 || r.points > 0 || r.blanc > 0 || r.jaune > 0 || r.bleu > 0 || r.rouge > 0)
-              .sort((a, b) => {
-                const dir = indivSortDir === "asc" ? 1 : -1;
-                if (indivSortKey === "name") return dir * a.name.localeCompare(b.name);
-                return dir * (a[indivSortKey] - b[indivSortKey]);
-              });
-            if (rows.length === 0) return null;
-
-            const Th = ({ k, label }: { k: IndivSortKey; label: string }) => (
-              <th
-                className="cursor-pointer select-none py-2 pr-4 text-left text-xs uppercase text-muted-foreground hover:text-foreground whitespace-nowrap"
-                onClick={() => toggleIndivSort(k)}
-              >
-                {label}{indivSortKey === k ? (indivSortDir === "asc" ? " ↑" : " ↓") : ""}
-              </th>
-            );
-
-            return (
-              <Card>
-                <CardHeader><CardTitle className="uppercase">Bilan individuel</CardTitle></CardHeader>
-                <CardContent className="overflow-x-auto">
-                  {!players.length ? (
-                    <p className="py-6 text-center text-sm text-muted-foreground">Aucun joueur dans la feuille de match.</p>
-                  ) : (
-                    <table className="w-full text-sm">
-                      <thead>
-                        <tr className="border-b">
-                          <Th k="name" label="Joueur" />
-                          <Th k="essais" label="Essais" />
-                          <Th k="points" label="Pts" />
-                          <Th k="blanc" label="Blanc" />
-                          <Th k="jaune" label="Jaune" />
-                          <Th k="bleu" label="Bleu" />
-                          <Th k="rouge" label="Rouge" />
-                        </tr>
-                      </thead>
-                      <tbody className="tabular-nums">
-                        {rows.map((r) => (
-                          <tr key={r.number} className="border-b last:border-0">
-                            <td className="py-1.5 font-medium">
-                              <span className="mr-1.5 text-xs text-muted-foreground">n°{r.number}</span>{r.name}
-                            </td>
-                            <td className="pr-4">{r.essais || "—"}</td>
-                            <td className="pr-4">{r.points || "—"}</td>
-                            <td className="pr-4">{r.blanc || "—"}</td>
-                            <td className="pr-4">{r.jaune || "—"}</td>
-                            <td className="pr-4">{r.bleu || "—"}</td>
-                            <td className="pr-4">{r.rouge || "—"}</td>
-                          </tr>
-                        ))}
-                      </tbody>
-                    </table>
-                  )}
-                </CardContent>
-              </Card>
-            );
-          })()}
-          {plaqRows.length > 0 && (
-            <Card className="mt-4">
-              <CardHeader><CardTitle className="uppercase">Plaquages — {plaqRows.reduce((s, r) => s + r.plaquages, 0)}</CardTitle></CardHeader>
-              <CardContent className="overflow-x-auto">
-                <table className="w-full text-sm">
-                  <thead>
-                    <tr className="border-b">
-                      <th className="py-2 pr-4 text-left text-xs uppercase text-muted-foreground">Joueur</th>
-                      <th className="py-2 pr-4 text-left text-xs uppercase text-muted-foreground">Plaquages</th>
-                    </tr>
-                  </thead>
-                  <tbody className="tabular-nums">
-                    {plaqRows.map((r) => (
-                      <tr key={r.number} className="border-b last:border-0">
-                        <td className="py-1.5 font-medium">
-                          <span className="mr-1.5 text-xs text-muted-foreground">n°{r.number}</span>{r.name}
-                        </td>
-                        <td className="py-1.5 pr-4">{r.plaquages}</td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
-              </CardContent>
-            </Card>
-          )}
-          </section>
-        )}
-
-        {/* ── Notes (même page que le score) ── */}
-        <section className="space-y-4">
-          <h2 className="text-xl font-bold uppercase tracking-wide mb-4">Notes</h2>
-          <Card>
-            <CardContent className="pt-4">
-              <div className="print:hidden">
-                <Textarea
-                  value={notes ?? ""}
-                  onChange={handleNotesChange}
-                  placeholder="Notes sur le match…"
-                  maxLength={1000}
-                  rows={5}
-                  disabled={!canEditTeam(match?.team ?? "")}
-                  className="resize-none"
-                />
-                <p className="mt-1.5 text-right text-xs text-muted-foreground">
-                  {(notes ?? "").length} / 1000
-                </p>
-              </div>
-              {notes && (
-                <p className="hidden print:block whitespace-pre-wrap text-sm">{notes}</p>
-              )}
-              {!notes && (
-                <p className="hidden print:block text-sm text-muted-foreground italic">—</p>
-              )}
-            </CardContent>
-          </Card>
         </section>
 
         {hasConquete && (
