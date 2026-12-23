@@ -181,7 +181,7 @@
    sinon la règle est ignorée par la plupart des navigateurs.
    ──────────────────────────────────────────────────────────── */
 @page {
-  size: A4 landscape;
+  size: A4 portrait;
   margin: 1.5cm;
 }
 

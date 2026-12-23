@@ -904,7 +904,7 @@ function StatsPage() {
           </section>
 
           {/* ── Jeu ── */}
-          <section className="print:break-before-page print:break-inside-avoid">
+          <section className="print:break-inside-avoid">
             <h2 className="mb-3 font-display text-lg font-bold uppercase tracking-wide text-muted-foreground">
               Jeu — Meudon
             </h2>
