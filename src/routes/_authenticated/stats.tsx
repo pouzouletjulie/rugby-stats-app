@@ -521,7 +521,7 @@ function StatsPage() {
         : [];
 
     // Classement points détaillé par joueur
-    type ScoringRow = { key: string; name: string; essais: number; essaisPenalite: number; transformations: number; penalitesBut: number; drops: number; points: number };
+    type ScoringRow = { key: string; name: string; matchesPlayed: number; essais: number; essaisPenalite: number; transformations: number; penalitesBut: number; drops: number; points: number };
     const scoringMap = new Map<string, ScoringRow>();
     for (const [matchId, events] of byMatch) {
       if (!metricsIds.has(matchId)) continue;
@@ -539,7 +539,7 @@ function StatsPage() {
         if (isKick && !reussi) continue;
         const ptVal = kind === "essai" ? 5 : kind === "transformation" ? 2 : kind === "penalite_but" ? 3 : kind === "drop" ? 3 : kind === "essai_penalite" ? 7 : 0;
         if (ptVal === 0) continue;
-        const prev = scoringMap.get(info.key) ?? { key: info.key, name: info.name, essais: 0, essaisPenalite: 0, transformations: 0, penalitesBut: 0, drops: 0, points: 0 };
+        const prev = scoringMap.get(info.key) ?? { key: info.key, name: info.name, matchesPlayed: 0, essais: 0, essaisPenalite: 0, transformations: 0, penalitesBut: 0, drops: 0, points: 0 };
         if (kind === "essai") prev.essais += 1;
         else if (kind === "essai_penalite") prev.essaisPenalite += 1;
         else if (kind === "transformation") prev.transformations += 1;
@@ -548,6 +548,11 @@ function StatsPage() {
         prev.points += ptVal;
         scoringMap.set(info.key, prev);
       }
+    }
+    // Renseigner le nombre de matchs joués pour chaque scoreur
+    for (const row of scoringMap.values()) {
+      const ptm = playerToMatches.get(row.key);
+      row.matchesPlayed = ptm ? ptm.matches.size : 0;
     }
     const scoringTable = [...scoringMap.values()].sort((a, b) => b.points - a.points).filter((p) => p.points > 0);
 
@@ -1002,6 +1007,7 @@ function StatsPage() {
                       <tr className="border-b text-left text-xs uppercase text-muted-foreground">
                         <th className="py-1.5 pr-2 font-medium w-6">#</th>
                         <th className="py-1.5 pr-4 font-medium">Joueur</th>
+                        <th className="py-1.5 pr-4 text-right font-medium whitespace-nowrap">Matchs</th>
                         <th className="py-1.5 pr-4 text-right font-medium">Total</th>
                         <th className="py-1.5 pr-4 text-right font-medium whitespace-nowrap">Essais<span className="normal-case font-normal ml-0.5">(5)</span></th>
                         <th className="py-1.5 pr-4 text-right font-medium whitespace-nowrap">Transfo<span className="normal-case font-normal ml-0.5">(2)</span></th>
@@ -1015,6 +1021,7 @@ function StatsPage() {
                         <tr key={p.key} className="border-b last:border-0 hover:bg-muted/30 print:break-inside-avoid">
                           <td className="py-1 pr-2 text-xs text-muted-foreground print:py-0.5">{i + 1}</td>
                           <td className="py-1 pr-4 font-medium print:py-0.5">{p.name}</td>
+                          <td className="py-1 pr-4 text-right text-muted-foreground print:py-0.5">{p.matchesPlayed || "—"}</td>
                           <td className="py-1 pr-4 text-right font-bold text-sky-600 print:py-0.5">{p.points}</td>
                           <td className="py-1 pr-4 text-right print:py-0.5">{p.essais || "—"}</td>
                           <td className="py-1 pr-4 text-right print:py-0.5">{p.transformations || "—"}</td>
